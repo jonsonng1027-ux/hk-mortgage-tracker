@@ -1,0 +1,51 @@
+name: Update HKMA HIBOR & Deploy Encrypted Pages
+
+on:
+  schedule:
+    # Every Monday to Friday at 12:30 HKT (04:30 UTC), after HKAB 11:15 HKT fixing
+    - cron: "30 4 * * 1-5"
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch HKMA 1M HIBOR + 1823 HK Holidays & Encrypt Payload
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          MORTGAGE_CONFIG_JSON: ${{ secrets.MORTGAGE_CONFIG_JSON }}
+        run: node scripts/build-encrypted-data.mjs
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "docs"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
