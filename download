@@ -1,0 +1,5 @@
+# Never commit personal mortgage config or locally generated encrypted bundles
+config.local.json
+docs/data.enc.json
+.DS_Store
+node_modules/

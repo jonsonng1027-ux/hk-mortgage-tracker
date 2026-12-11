@@ -1,0 +1,13 @@
+{
+  "principal": 4000000,
+  "years": 30,
+  "drawdownDate": "2026-01-06",
+  "paymentDay": 6,
+  "spread": 0.013,
+  "initialHibor": 0.03,
+  "initialCap": 0.0325,
+  "dayCountBasis": 365,
+  "hiborOverrides": {},
+  "capOverrides": {},
+  "prepayments": {}
+}

@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>香港按揭供款追蹤系統 · H按日息及自動 HIBOR 平台</title>
+  <meta name="description" content="個人香港 H 按樓宇按揭追蹤系統：自動載入香港金管局官方 1M HIBOR 及公眾假期，按實日計息，支援即時加息試算與 AES-256 加密保護。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Noto+Sans+TC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- PASSWORD VAULT SCREEN -->
+  <main id="lock-screen" class="lock-shell" aria-label="密碼解鎖">
+    <section class="vault-card">
+      <div class="vault-emblem" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="11" width="18" height="11" rx="2" />
+          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+        </svg>
+      </div>
+      <p class="vault-kicker">HK H-PLAN MORTGAGE VAULT</p>
+      <h1 class="vault-title">香港按揭供款追蹤系統</h1>
+      <p class="vault-desc">所有貸款額、實錄 HIBOR 及還款明細均經 AES-256-GCM 加密儲存。請輸入密碼於本機瀏覽器即時解密。</p>
+
+      <form id="unlock-form" class="vault-form" novalidate>
+        <label for="vault-password" class="field-label">存取密碼</label>
+        <div class="password-input-wrap">
+          <input
+            id="vault-password"
+            type="password"
+            autocomplete="current-password"
+            placeholder="輸入系統密碼"
+            required
+          />
+          <button type="button" id="toggle-pw-vis" class="icon-btn-inline" aria-label="顯示或隱藏密碼">顯示</button>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="remember-session" checked />
+          <span>在此分頁保持解鎖（關閉分頁即自動清除）</span>
+        </label>
+        <button type="submit" id="unlock-btn" class="btn-primary btn-full">解鎖並載入按揭資料</button>
+        <p id="unlock-error" class="form-error" role="alert" hidden></p>
+      </form>
+
+      <footer class="vault-footer">
+        <span id="vault-meta">加密協議：PBKDF2-SHA256 + AES-256-GCM</span>
+      </footer>
+    </section>
+  </main>
+
+  <!-- MAIN APPLICATION SHELL (Hidden until decrypted) -->
+  <div id="app-shell" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-block">
+          <h1 class="brand-title">按揭供款追蹤系統</h1>
+          <div class="sync-strip">
+            <span class="sync-item">最新 HKMA 1M HIBOR：<strong id="hdr-latest-hibor" class="mono">—</strong></span>
+            <span class="sync-sep">·</span>
+            <span class="sync-item">更新於 <span id="hdr-updated-at" class="mono">—</span></span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="btn-export-csv" class="btn-secondary">匯出 Excel (CSV)</button>
+          <button type="button" id="btn-open-config" class="btn-secondary">參數／GitHub 設定</button>
+          <button type="button" id="btn-lock" class="btn-ghost">鎖定</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- KPI STRIP -->
+      <section class="kpi-grid" aria-label="核心供款指標">
+        <article class="kpi-card kpi-card-primary">
+          <div class="kpi-label">下期應供款項 · <span id="kpi-next-month">—</span></div>
+          <div class="kpi-value mono" id="kpi-next-payment">HK$0.00</div>
+          <div class="kpi-sub" id="kpi-next-detail">扣數日：—</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">當前適用息率（H+1.3% vs CAP）</div>
+          <div class="kpi-value mono" id="kpi-eff-rate">—</div>
+          <div class="kpi-sub" id="kpi-rate-detail">封頂門檻：—</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">最新尚欠本金結欠</div>
+          <div class="kpi-value mono" id="kpi-balance">HK$0.00</div>
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill" id="kpi-progress-bar" style="width: 0%"></div>
+          </div>
+          <div class="kpi-sub" id="kpi-balance-sub">已還本金：—</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">全期總利息及剩餘期數</div>
+          <div class="kpi-value mono" id="kpi-total-interest">HK$0.00</div>
+          <div class="kpi-sub" id="kpi-tenor-sub">預計供滿：—</div>
+        </article>
+      </section>
+
+      <!-- UPCOMING RATE CHANGE ALERT BANNER (Shown dynamically when upcoming period has rate change) -->
+      <section id="rate-change-banner" class="alert-banner" hidden>
+        <div class="alert-content">
+          <strong id="alert-title">即將轉息提示</strong>
+          <p id="alert-body"></p>
+        </div>
+        <button type="button" id="btn-jump-change" class="btn-secondary btn-sm">跳至該期明細</button>
+      </section>
+
+      <!-- SIMULATOR & CHARTS TWO-COLUMN GRID -->
+      <section class="workspace-grid">
+        <!-- LEFT: INSTANT RATE-HIKE & CAP SIMULATOR -->
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">中途加息／改 CAP 即時試算</h2>
+              <p class="panel-subtitle">揀選轉息月份及新利率，即時計算新月供、日息及總息變化</p>
+            </div>
+            <button type="button" id="btn-apply-sim" class="btn-primary btn-sm">套用到明細表</button>
+          </div>
+
+          <div class="sim-controls">
+            <div class="control-group">
+              <label for="sim-period">由哪一期開始轉息</label>
+              <select id="sim-period"></select>
+            </div>
+
+            <div class="control-row-2">
+              <div class="control-group">
+                <label for="sim-hibor">新 1M HIBOR (%)</label>
+                <input id="sim-hibor" type="number" step="0.00001" min="0" max="15" />
+              </div>
+              <div class="control-group">
+                <label for="sim-cap">新封頂息 CAP (%)</label>
+                <input id="sim-cap" type="number" step="0.005" min="0" max="15" />
+              </div>
+            </div>
+
+            <div class="quick-pills" aria-label="常用封頂息快速選擇">
+              <span class="pill-label">快速試 CAP：</span>
+              <button type="button" class="pill-btn" data-cap="3.125">3.125%</button>
+              <button type="button" class="pill-btn" data-cap="3.250">3.250%</button>
+              <button type="button" class="pill-btn" data-cap="3.375">3.375%</button>
+              <button type="button" class="pill-btn" data-cap="3.500">3.500%</button>
+              <button type="button" class="pill-btn" data-cap="3.750">3.750%</button>
+              <button type="button" class="pill-btn" data-cap="4.000">4.000%</button>
+            </div>
+
+            <div class="control-group">
+              <label for="sim-prepay">選擇性：該期額外部分還款 Partial Prepayment (HKD)</label>
+              <input id="sim-prepay" type="number" step="10000" min="0" value="0" />
+            </div>
+          </div>
+
+          <div class="sim-results">
+            <div class="sim-stat">
+              <span class="sim-stat-label">該期轉息前剩餘本金</span>
+              <strong id="sim-out-bal" class="mono">—</strong>
+            </div>
+            <div class="sim-stat">
+              <span class="sim-stat-label">新實際年利率</span>
+              <strong id="sim-out-eff" class="mono">—</strong>
+            </div>
+            <div class="sim-stat sim-stat-highlight">
+              <span class="sim-stat-label">新每月供款額 (HKD)</span>
+              <strong id="sim-out-pmt" class="mono">—</strong>
+              <span id="sim-out-delta" class="delta-badge mono">—</span>
+            </div>
+            <div class="sim-stat">
+              <span class="sim-stat-label">31 日 / 30 日 / 28 日實息</span>
+              <strong id="sim-out-daily" class="mono small-mono">—</strong>
+            </div>
+          </div>
+        </article>
+
+        <!-- RIGHT: INTERACTIVE CHARTS -->
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">利率與還款趨勢圖</h2>
+              <p class="panel-subtitle" id="chart-caption">HKMA 官方 1M HIBOR 與 H+1.3% 對比封頂息走勢</p>
+            </div>
+            <div class="segmented" role="tablist" aria-label="圖表切換">
+              <button type="button" class="seg-btn active" data-chart="hibor" role="tab" aria-selected="true">HIBOR vs CAP</button>
+              <button type="button" class="seg-btn" data-chart="amort" role="tab" aria-selected="false">本金 vs 利息</button>
+            </div>
+          </div>
+          <div id="chart-container" class="chart-container"></div>
+          <div id="chart-legend" class="chart-legend"></div>
+        </article>
+      </section>
+
+      <!-- FULL AMORTIZATION SCHEDULE -->
+      <section class="panel table-panel" aria-label="逐月還款明細表">
+        <div class="panel-header table-header-bar">
+          <div>
+            <h2 class="panel-title">逐月還款明細表（固定 6 號 → 下月 5 號 · 實日計息）</h2>
+            <p class="panel-subtitle">可直接點擊任何月份的「HIBOR」或「CAP」欄位修改試算；本地暫存變更可隨時一鍵重設或匯出至 GitHub Secrets</p>
+          </div>
+          <div class="table-tools">
+            <div class="segmented" id="table-filter-group">
+              <button type="button" class="seg-btn active" data-filter="recent">近期 24 期</button>
+              <button type="button" class="seg-btn" data-filter="recorded">已定息實錄</button>
+              <button type="button" class="seg-btn" data-filter="changes">轉息期數</button>
+              <button type="button" class="seg-btn" data-filter="all">全部期數</button>
+            </div>
+            <input type="search" id="table-search" class="search-input" placeholder="搜尋月份（如 Feb-27、2026）" />
+            <button type="button" id="btn-reset-overrides" class="btn-ghost btn-sm" hidden>重設本地試算</button>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="schedule-table">
+            <thead>
+              <tr>
+                <th class="col-center">No.</th>
+                <th class="col-center">Month</th>
+                <th class="col-center">Start Date</th>
+                <th class="col-center">End Date</th>
+                <th class="col-center">Days</th>
+                <th class="col-center">Payment Date</th>
+                <th class="col-right">1M HIBOR</th>
+                <th class="col-right">H+1.3%</th>
+                <th class="col-right">CAP</th>
+                <th class="col-right">實際年利率</th>
+                <th class="col-right">每月供款</th>
+                <th class="col-right">本期日息</th>
+                <th class="col-right">償還本金</th>
+                <th class="col-right">期末結欠</th>
+                <th class="col-center">備註</th>
+              </tr>
+            </thead>
+            <tbody id="schedule-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- CONFIG / GITHUB SECRET MODAL -->
+  <dialog id="config-modal" class="modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>按揭參數及 GitHub Secrets 設定</h2>
+        <button type="button" id="btn-close-config" class="btn-ghost btn-sm">關閉</button>
+      </div>
+      <div class="modal-body">
+        <div class="control-row-2">
+          <div class="control-group">
+            <label for="cfg-principal">貸款本金 (HKD)</label>
+            <input id="cfg-principal" type="number" step="1" />
+          </div>
+          <div class="control-group">
+            <label for="cfg-years">還款年期 (年)</label>
+            <input id="cfg-years" type="number" step="1" min="1" max="40" />
+          </div>
+        </div>
+        <div class="control-row-2">
+          <div class="control-group">
+            <label for="cfg-drawdown">首次起息日</label>
+            <input id="cfg-drawdown" type="date" />
+          </div>
+          <div class="control-group">
+            <label for="cfg-basis">全年計息基準</label>
+            <select id="cfg-basis">
+              <option value="365">365 日（香港銀行標準）</option>
+              <option value="Actual">Actual（平年 365 / 閏年 366）</option>
+            </select>
+          </div>
+        </div>
+        <div class="control-row-2">
+          <div class="control-group">
+            <label for="cfg-spread">H按息差 Spread (%)</label>
+            <input id="cfg-spread" type="number" step="0.01" />
+          </div>
+          <div class="control-group">
+            <label for="cfg-init-cap">起始封頂息 CAP (%)</label>
+            <input id="cfg-init-cap" type="number" step="0.005" />
+          </div>
+        </div>
+
+        <div class="modal-actions-inline">
+          <button type="button" id="btn-save-local-cfg" class="btn-primary">即時套用（本機預覽）</button>
+        </div>
+
+        <hr class="divider" />
+        <h3 class="sub-heading">永久同步至 GitHub Actions</h3>
+        <p class="help-text">
+          喺網頁修改完年期、CAP 或提前還款後，點擊下方複製 JSON，貼去你 GitHub Repo 的
+          <code>Settings → Secrets → MORTGAGE_CONFIG_JSON</code>，下次自動排程（或手動 Run workflow）就會永久加密部署到全裝置。
+        </p>
+        <textarea id="cfg-json-output" class="json-box mono" rows="7" readonly></textarea>
+        <div class="modal-actions-inline">
+          <button type="button" id="btn-copy-json" class="btn-secondary">複製 MORTGAGE_CONFIG_JSON</button>
+          <span id="copy-status" class="copy-status"></span>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
